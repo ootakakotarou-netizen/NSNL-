@@ -47,19 +47,19 @@ canvas{width:100%;height:160px;background:#111;border-radius:8px}
 <main>
 
 <section class="card" id="identityCard" aria-live="polite">
-  <h2>利用者ID</h2>
-  <p id="identityStatus" class="notice">匿名IDを準備しています…</p>
-  <p class="small">このアプリは匿名IDで利用できます。アプリのデータやブラウザ情報を消去すると、別のIDが発行される場合があります。</p>
+  <h2>Googleアカウント認証</h2>
+  <p id="identityStatus" class="notice">ログイン状態を確認しています…</p>
+  <p class="small">NSNL本体と同じGoogleアカウントでログインしてください。同じFirebaseプロジェクトのGoogle認証UIDを使って測定記録を紐づけます。</p>
+  <button id="userSignInBtn" class="full" type="button">Googleアカウントでログイン</button>
+  <button id="userSignOutBtn" class="secondary full" type="button" style="display:none">ログアウト</button>
 </section>
 <section class="card" id="adminAuthCard" aria-live="polite">
   <h2>管理者メニュー</h2>
-  <p id="adminAuthStatus" class="notice">管理者ログインは任意です。通常の測定では操作不要です。</p>
-  <button id="adminSignInBtn" class="secondary full" type="button">管理者としてGoogleログイン</button>
-  <button id="adminSignOutBtn" class="secondary full" type="button" style="display:none">管理者ログアウト</button>
+  <p id="adminAuthStatus" class="notice">管理者アカウントでログインすると全利用者の測定記録を閲覧できます。</p>
 </section>
 <section class="card" id="adminRecordsCard" style="display:none">
   <h2>利用者の睡眠データ</h2>
-  <p class="small">最新300件を表示します。匿名IDは利用者を識別するためのIDです。</p>
+  <p class="small">最新300件を表示します。利用者UIDでNSNL本体のGoogle認証ユーザーと照合できます。</p>
   <button id="refreshAdminRecordsBtn" class="full" type="button">データを再読み込み</button>
   <button id="exportAdminRecordsBtn" class="secondary full" type="button">表示中のデータをJSONで保存</button>
   <p id="adminRecordsStatus" class="notice">データを読み込んでください。</p>
@@ -73,7 +73,7 @@ canvas{width:100%;height:160px;background:#111;border-radius:8px}
 <span class="badge">音イベント：<b id="liveSoundEvents">0</b></span>
 <span class="badge" id="wakeStatus">画面保持：待機中</span>
 </div>
-<p class="notice">公開されている睡眠計測の考え方を参考に、体動・音イベントを時間区間ごとに分析するNSNL独自の推定方式です。ポケモンスリープ公式と同一の非公開アルゴリズムではありません。15分以下は結果を表示せず、測定データはサーバーへ送信・保存しません。</p>
+<p class="notice">公開されている睡眠計測の考え方を参考に、体動・音イベントを時間区間ごとに分析するNSNL独自の推定方式です。ポケモンスリープ公式と同一の非公開アルゴリズムではありません。15分以下は結果を表示しません。測定終了後、結果をFirestoreへ保存します。</p>
 <button id="startBtn" class="full" disabled>睡眠測定開始</button>
 <button id="stopBtn" class="secondary full" disabled>測定終了</button>
 <p id="measurementStatus" aria-live="polite">測定していません。</p>
@@ -118,7 +118,7 @@ canvas{width:100%;height:160px;background:#111;border-radius:8px}
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged,
-  signOut, signInAnonymously
+  signOut
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
 import {
   getFirestore, collection, addDoc, getDocs, query, orderBy, limit,
@@ -141,8 +141,8 @@ const provider = new GoogleAuthProvider();
 
 const identityStatus = document.getElementById("identityStatus");
 const adminAuthStatus = document.getElementById("adminAuthStatus");
-const adminSignInBtn = document.getElementById("adminSignInBtn");
-const adminSignOutBtn = document.getElementById("adminSignOutBtn");
+const userSignInBtn = document.getElementById("userSignInBtn");
+const userSignOutBtn = document.getElementById("userSignOutBtn");
 const adminRecordsCard = document.getElementById("adminRecordsCard");
 const adminRecordsStatus = document.getElementById("adminRecordsStatus");
 const adminRecordsList = document.getElementById("adminRecordsList");
@@ -150,108 +150,77 @@ const startBtn = document.getElementById("startBtn");
 const stopBtn = document.getElementById("stopBtn");
 let currentUser = null;
 let isAdminUser = false;
-let anonymousSignInPromise = null;
 let displayedAdminRecords = [];
 
 function updateAuthUI(user) {
   currentUser = user;
-  isAdminUser = !!(user && !user.isAnonymous &&
-    user.email === ADMIN_EMAIL && user.emailVerified === true);
+  isAdminUser = !!(user && user.email === ADMIN_EMAIL && user.emailVerified === true);
 
-  if (isAdminUser) {
-    identityStatus.textContent = "管理者としてログイン中です。通常の利用者測定モードではありません。";
-    adminAuthStatus.textContent = `管理者ログイン中：${user.email}`;
-    adminSignInBtn.style.display = "none";
-    adminSignOutBtn.style.display = "block";
-    adminRecordsCard.style.display = "block";
+  if (user) {
+    identityStatus.textContent = `ログイン中：${user.email || user.displayName || "Googleユーザー"}（UID：${user.uid}）`;
+    userSignInBtn.style.display = "none";
+    userSignOutBtn.style.display = "block";
+    startBtn.disabled = !!window.__nsnlMeasuring;
+    if (isAdminUser) {
+      adminAuthStatus.textContent = `管理者としてログイン中：${user.email}`;
+      adminRecordsCard.style.display = "block";
+      adminRecordsStatus.textContent = "管理者としてログインしました。「データを再読み込み」を押してください。";
+    } else {
+      adminAuthStatus.textContent = "一般ユーザーとしてログイン中です。管理者用の記録一覧は利用できません。";
+      adminRecordsCard.style.display = "none";
+    }
+  } else {
+    identityStatus.textContent = "未ログインです。NSNL本体と同じGoogleアカウントでログインしてください。";
+    userSignInBtn.style.display = "block";
+    userSignOutBtn.style.display = "none";
+    adminAuthStatus.textContent = "管理者アカウントでログインすると全利用者の測定記録を閲覧できます。";
+    adminRecordsCard.style.display = "none";
     startBtn.disabled = true;
-    stopBtn.disabled = true;
-    adminRecordsStatus.textContent = "管理者としてログインしました。「データを再読み込み」を押してください。";
-    return;
   }
-
-  adminRecordsCard.style.display = "none";
-  adminSignInBtn.style.display = "block";
-  adminSignOutBtn.style.display = "none";
-
-  if (user && user.isAnonymous) {
-    identityStatus.textContent = `匿名ID発行済み：${user.uid}`;
-    adminAuthStatus.textContent = "管理者ログインは任意です。通常の測定では操作不要です。";
-    if (!window.__nsnlMeasuring) startBtn.disabled = false;
-    return;
-  }
-
-  identityStatus.textContent = "匿名IDを準備しています…";
-  adminAuthStatus.textContent = "管理者ログインは任意です。通常の測定では操作不要です。";
-  startBtn.disabled = true;
 }
 
-async function ensureAnonymousUser() {
-  if (auth.currentUser) return auth.currentUser;
-  if (anonymousSignInPromise) return anonymousSignInPromise;
-  anonymousSignInPromise = signInAnonymously(auth)
-    .then(result => result.user)
-    .finally(() => { anonymousSignInPromise = null; });
-  return anonymousSignInPromise;
-}
-
-onAuthStateChanged(auth, async user => {
-  updateAuthUI(user);
-  if (!user) {
-    try {
-      await ensureAnonymousUser();
-    } catch (error) {
-      console.error("Anonymous sign-in failed:", error);
-      identityStatus.textContent = `匿名IDの発行に失敗しました：${error.code || error.message}`;
-      startBtn.disabled = true;
-    }
-  }
-});
-
-adminSignInBtn.addEventListener("click", async () => {
-  adminSignInBtn.disabled = true;
-  adminAuthStatus.textContent = "管理者ログインを処理しています…";
+userSignInBtn.addEventListener("click", async () => {
+  userSignInBtn.disabled = true;
+  identityStatus.textContent = "Googleログインを処理しています…";
   try {
-    const result = await signInWithPopup(auth, provider);
-    const user = result.user;
-    if (user.email !== ADMIN_EMAIL || user.emailVerified !== true) {
-      await signOut(auth);
-      adminAuthStatus.textContent = "このGoogleアカウントには管理者権限がありません。利用者用の匿名IDに戻します。";
-      await ensureAnonymousUser();
-      return;
-    }
-    updateAuthUI(user);
+    await signInWithPopup(auth, provider);
   } catch (error) {
-    console.error("Admin sign-in failed:", error);
-    adminAuthStatus.textContent = `管理者ログインに失敗しました：${error.code || error.message}`;
+    console.error("Google sign-in failed:", error);
+    identityStatus.textContent = `ログインに失敗しました：${error.code || error.message}`;
   } finally {
-    adminSignInBtn.disabled = false;
+    userSignInBtn.disabled = false;
   }
 });
 
-adminSignOutBtn.addEventListener("click", async () => {
-  adminSignOutBtn.disabled = true;
+userSignOutBtn.addEventListener("click", async () => {
+  if (window.__nsnlMeasuring) {
+    identityStatus.textContent = "測定を終了してからログアウトしてください。";
+    return;
+  }
+  userSignOutBtn.disabled = true;
   try {
     await signOut(auth);
-    await ensureAnonymousUser();
   } catch (error) {
-    console.error("Admin sign-out failed:", error);
-    adminAuthStatus.textContent = `ログアウトに失敗しました：${error.code || error.message}`;
+    console.error("Google sign-out failed:", error);
+    identityStatus.textContent = `ログアウトに失敗しました：${error.code || error.message}`;
   } finally {
-    adminSignOutBtn.disabled = false;
+    userSignOutBtn.disabled = false;
   }
 });
 
+onAuthStateChanged(auth, updateAuthUI);
+
 window.__nsnlIsAuthenticated = () =>
-  !!(auth.currentUser && auth.currentUser.isAnonymous && !isAdminUser);
+  !!(auth.currentUser && !auth.currentUser.isAnonymous);
 
 window.__nsnlSaveMeasurementResult = async result => {
   const user = auth.currentUser;
-  if (!user || !user.isAnonymous || isAdminUser) {
-    throw new Error("測定用の匿名IDが確認できません。ページを再読み込みしてください。");
+  if (!user || user.isAnonymous) {
+    throw new Error("Googleログインが確認できません。ページを再読み込みしてください。");
   }
   const payload = {
     ownerUid: user.uid,
+    ownerEmail: user.email || null,
     startedAt: Timestamp.fromMillis(result.startedAt),
     endedAt: serverTimestamp(),
     durationMs: result.durationMs,
@@ -262,7 +231,7 @@ window.__nsnlSaveMeasurementResult = async result => {
     deepMinutes: result.deepMinutes,
     midMinutes: result.midMinutes,
     lightMinutes: result.lightMinutes,
-    schemaVersion: 1
+    schemaVersion: 2
   };
   const ref = await addDoc(collection(db, "sleepRecords"), payload);
   return ref.id;
@@ -291,7 +260,7 @@ async function loadAdminRecords() {
     const title = document.createElement("strong");
     title.textContent = `測定日時：${date}`;
     const details = document.createElement("div");
-    details.textContent = `匿名ID：${record.ownerUid || "不明"}\n測定時間：${durationText}／スコア：${record.score ?? "-"}／大きな動き：${record.largeSeconds ?? "-"}秒／小さな動き：${record.smallSeconds ?? "-"}秒／音イベント：${record.soundEvents ?? "-"}回\nぐっすり推定：${record.deepMinutes ?? "-"}分／すやすや推定：${record.midMinutes ?? "-"}分／うとうと推定：${record.lightMinutes ?? "-"}分`;
+    details.textContent = `利用者UID：${record.ownerUid || "不明"}\n測定時間：${durationText}／スコア：${record.score ?? "-"}／大きな動き：${record.largeSeconds ?? "-"}秒／小さな動き：${record.smallSeconds ?? "-"}秒／音イベント：${record.soundEvents ?? "-"}回\nぐっすり推定：${record.deepMinutes ?? "-"}分／すやすや推定：${record.midMinutes ?? "-"}分／うとうと推定：${record.lightMinutes ?? "-"}分`;
     details.style.whiteSpace = "pre-wrap";
     item.append(title, details);
     adminRecordsList.append(item);
@@ -311,7 +280,7 @@ document.getElementById("exportAdminRecordsBtn").addEventListener("click", () =>
     return;
   }
   const clean = displayedAdminRecords.map(r => ({
-    id: r.id, ownerUid: r.ownerUid,
+    id: r.id, ownerUid: r.ownerUid, ownerEmail: r.ownerEmail || null,
     startedAt: r.startedAt?.toDate ? r.startedAt.toDate().toISOString() : null,
     endedAt: r.endedAt?.toDate ? r.endedAt.toDate().toISOString() : null,
     durationMs: r.durationMs, score: r.score, largeSeconds: r.largeSeconds,
@@ -426,7 +395,7 @@ function finalizeEpoch(){
 }
 function stopMotion(){if(motionHandler){window.removeEventListener("devicemotion",motionHandler);motionHandler=null;}$("motionStatus").textContent="加速度：待機中";}
 function drawGraph(){const canvas=$("sleepGraph"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);ctx.strokeStyle="#333";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();if(graphData.length<2)return;ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.beginPath();graphData.forEach((p,i)=>{const x=i/(graphData.length-1)*w,y=h-Math.min(1,p.value/5)*h;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});ctx.stroke();}
-async function startMeasurement(){if(measuring)return;if(!window.__nsnlIsAuthenticated?.()){alert("匿名IDの準備が完了していません。通信状態を確認してページを再読み込みしてください。");return;}resetMeasurementValues();$("resultCard").style.display="none";$("analysisCard").style.display="none";measuring=true;window.__nsnlMeasuring=true;measurementStart=Date.now();$("startBtn").disabled=true;$("stopBtn").disabled=false;$("measurementStatus").textContent="睡眠測定中...";const microphoneStart=startMicrophone();showSleepCurtain();await requestWakeLock();await startMotion();await microphoneStart;measurementTimer=setInterval(()=>{const elapsed=Date.now()-measurementStart,sec=Math.floor(elapsed/1000),min=Math.floor(sec/60),h=Math.floor(sec/3600),m=Math.floor(sec/60)%60;$("realtimeDuration").textContent=h>0?`${h}時間${m}分`:`${min}分`;},1000);}
+async function startMeasurement(){if(measuring)return;if(!window.__nsnlIsAuthenticated?.()){alert("Googleログインが完了していません。ログインしてから測定を開始してください。");return;}resetMeasurementValues();$("resultCard").style.display="none";$("analysisCard").style.display="none";measuring=true;window.__nsnlMeasuring=true;measurementStart=Date.now();$("startBtn").disabled=true;$("stopBtn").disabled=false;$("measurementStatus").textContent="睡眠測定中...";const microphoneStart=startMicrophone();showSleepCurtain();await requestWakeLock();await startMotion();await microphoneStart;measurementTimer=setInterval(()=>{const elapsed=Date.now()-measurementStart,sec=Math.floor(elapsed/1000),min=Math.floor(sec/60),h=Math.floor(sec/3600),m=Math.floor(sec/60)%60;$("realtimeDuration").textContent=h>0?`${h}時間${m}分`:`${min}分`;},1000);}
 function stopMeasurement(){if(!measuring)return;measuring=false;window.__nsnlMeasuring=false;hideSleepCurtain();if(measurementTimer){clearInterval(measurementTimer);measurementTimer=null;}stopMotion();stopMicrophone();releaseWakeLock();$("startBtn").disabled=false;$("stopBtn").disabled=true;const elapsedMs=Math.max(0,Date.now()-measurementStart);if(elapsedMs<=15*60*1000){$("measurementStatus").textContent="15分以下の測定は結果を表示しません。15分を超えてから終了してください。";$("resultCard").style.display="none";$("analysisCard").style.display="none";return;}$("measurementStatus").textContent="測定終了。結果を分析しました。";calculateResult(elapsedMs);}
 function calculateResult(durationMs){
  if(epochSamples>0 || epochSoundEvents>0)finalizeEpoch();
