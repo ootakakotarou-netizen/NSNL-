@@ -135,7 +135,7 @@ const firebaseConfig = {
 };
 const ADMIN_EMAIL = [
   "ootaka.kotarou@ryugasaki1-h.ibk.ed.jp",
-  "kawamata.sousuke@ryugasaki-h.ibk.ed.jp"
+  "kawamata.sousuke@ryugasaki1-h.ibk.ed.jp"
 ];
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -157,8 +157,11 @@ let displayedAdminRecords = [];
 
 function updateAuthUI(user) {
   currentUser = user;
-  isAdminUser = !!(user && user.email === ADMIN_EMAIL && user.emailVerified === true);
-
+  isAdminUser = !!(
+  user &&
+  ADMIN_EMAIL.includes(user.email) &&
+  user.emailVerified === true
+);
   if (user) {
     identityStatus.textContent = `ログイン中：${user.email || user.displayName || "Googleユーザー"}（UID：${user.uid}）`;
     userSignInBtn.style.display = "none";
