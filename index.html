@@ -246,10 +246,22 @@ async function loadAdminRecords() {
     const date = record.endedAt?.toDate ? record.endedAt.toDate().toLocaleString("ja-JP") : "日時情報なし";
     const duration = Number(record.durationMs || 0);
     const durationText = duration >= 3600000 ? `${(duration / 3600000).toFixed(1)}時間` : `${Math.round(duration / 60000)}分`;
+    const ownerEmailText = (typeof record.ownerEmail === "string" && record.ownerEmail.trim()) ? record.ownerEmail : "記録なし";
     const title = document.createElement("strong");
     title.textContent = `測定日時：${date}`;
     const details = document.createElement("div");
-    details.textContent = `利用者UID：${record.ownerUid || "不明"}\n測定時間：${durationText}／スコア：${record.score ?? "-"}／大きな動き：${record.largeSeconds ?? "-"}秒／小さな動き：${record.smallSeconds ?? "-"}秒／音イベント：${record.soundEvents ?? "-"}回\n深い睡眠：${record.deepMinutes ?? "-"}分／安定した睡眠：${record.midMinutes ?? "-"}分／浅い睡眠：${record.lightMinutes ?? "-"}分`;
+    details.textContent = [
+      `利用者UID：${record.ownerUid || "不明"}`,
+      `メールアドレス：${ownerEmailText}`,
+      `測定時間：${durationText}`,
+      `スコア：${record.score ?? "-"}`,
+      `大きな動き：${record.largeSeconds ?? "-"}秒`,
+      `小さな動き：${record.smallSeconds ?? "-"}秒`,
+      `音イベント：${record.soundEvents ?? "-"}回`,
+      `深い睡眠：${record.deepMinutes ?? "-"}分`,
+      `安定した睡眠：${record.midMinutes ?? "-"}分`,
+      `浅い睡眠：${record.lightMinutes ?? "-"}分`
+    ].join("\n");
     details.style.whiteSpace = "pre-wrap";
     item.append(title, details);
     adminRecordsList.append(item);
