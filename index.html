@@ -45,7 +45,6 @@ canvas{width:100%;height:160px;background:#111;border-radius:8px}
 <body>
 <header><h1>睡眠測定</h1><p>加速度センサーとマイクを使った測定</p></header>
 <main>
-
 <section class="card" id="identityCard" aria-live="polite">
   <h2>Googleアカウント認証</h2>
   <p id="identityStatus" class="notice">ログイン状態を確認しています…</p>
@@ -73,7 +72,7 @@ canvas{width:100%;height:160px;background:#111;border-radius:8px}
 <span class="badge">音イベント：<b id="liveSoundEvents">0</b></span>
 <span class="badge" id="wakeStatus">画面保持：待機中</span>
 </div>
-<p class="notice">公開されている睡眠計測の考え方を参考に、体動・音イベントを時間区間ごとに分析するNSNL独自の推定方式です。ポケモンスリープ公式と同一の非公開アルゴリズムではありません。15分以下は結果を表示しません。測定終了後、結果をFirestoreへ保存します。</p>
+<p class="notice">体動・音イベントを時間区間ごとに分析するNSNL独自の推定方式です。約1秒ごとにセンサー状態を記録し、約1分ごとに区間を分類します。センサー情報だけでは医学的な睡眠段階は判定できません。15分以下は結果を表示しません。測定終了後、結果をFirestoreへ保存します。</p>
 <button id="startBtn" class="full" disabled>睡眠測定開始</button>
 <button id="stopBtn" class="secondary full" disabled>測定終了</button>
 <p id="measurementStatus" aria-live="polite">測定していません。</p>
@@ -100,15 +99,15 @@ canvas{width:100%;height:160px;background:#111;border-radius:8px}
 <div class="stat"><div class="stat-label">大きな動き</div><div class="stat-value" id="resultLarge">0秒</div></div>
 <div class="stat"><div class="stat-label">小さな動き</div><div class="stat-value" id="resultSmall">0秒</div></div>
 <div class="stat"><div class="stat-label">音イベント</div><div class="stat-value" id="resultSound">0</div></div>
-<div class="stat"><div class="stat-label">ぐっすり推定</div><div class="stat-value" id="resultDeep">0分</div></div>
-<div class="stat"><div class="stat-label">すやすや推定</div><div class="stat-value" id="resultMid">0分</div></div>
-<div class="stat"><div class="stat-label">うとうと推定</div><div class="stat-value" id="resultLight">0分</div></div>
+<div class="stat"><div class="stat-label">深い睡眠（推定）</div><div class="stat-value" id="resultDeep">0分</div></div>
+<div class="stat"><div class="stat-label">安定した睡眠（推定）</div><div class="stat-value" id="resultMid">0分</div></div>
+<div class="stat"><div class="stat-label">浅い睡眠（推定）</div><div class="stat-value" id="resultLight">0分</div></div>
 </div>
 </section>
 <section class="card" id="analysisCard" style="display:none">
 <h2>測定データの振り返り</h2>
 <div id="analysisDetails"></div>
-<p class="small">睡眠段階は端末の体動と音イベントから推定した参考値です。脳波などを測定しているわけではなく、ポケモンスリープ公式の計算式とも異なります。医学的な診断には使えません。</p>
+<p class="small">睡眠段階は端末の体動と音イベントから推定した参考値です。脳波などを測定しているわけではなく、医学的な診断には使えません。</p>
 </section>
 <p class="small">測定にはHTTPS接続と、端末・ブラウザのセンサー対応が必要です。マイクは音イベント数の計測に使い、録音データは保存しません。</p>
 </main>
@@ -157,11 +156,7 @@ let displayedAdminRecords = [];
 
 function updateAuthUI(user) {
   currentUser = user;
-  isAdminUser = !!(
-  user &&
-  ADMIN_EMAIL.includes(user.email) &&
-  user.emailVerified === true
-);
+  isAdminUser = !!(user && ADMIN_EMAIL.includes(user.email) && user.emailVerified === true);
   if (user) {
     identityStatus.textContent = `ログイン中：${user.email || user.displayName || "Googleユーザー"}（UID：${user.uid}）`;
     userSignInBtn.style.display = "none";
@@ -188,14 +183,11 @@ function updateAuthUI(user) {
 userSignInBtn.addEventListener("click", async () => {
   userSignInBtn.disabled = true;
   identityStatus.textContent = "Googleログインを処理しています…";
-  try {
-    await signInWithPopup(auth, provider);
-  } catch (error) {
+  try { await signInWithPopup(auth, provider); }
+  catch (error) {
     console.error("Google sign-in failed:", error);
     identityStatus.textContent = `ログインに失敗しました：${error.code || error.message}`;
-  } finally {
-    userSignInBtn.disabled = false;
-  }
+  } finally { userSignInBtn.disabled = false; }
 });
 
 userSignOutBtn.addEventListener("click", async () => {
@@ -204,26 +196,19 @@ userSignOutBtn.addEventListener("click", async () => {
     return;
   }
   userSignOutBtn.disabled = true;
-  try {
-    await signOut(auth);
-  } catch (error) {
+  try { await signOut(auth); }
+  catch (error) {
     console.error("Google sign-out failed:", error);
     identityStatus.textContent = `ログアウトに失敗しました：${error.code || error.message}`;
-  } finally {
-    userSignOutBtn.disabled = false;
-  }
+  } finally { userSignOutBtn.disabled = false; }
 });
 
 onAuthStateChanged(auth, updateAuthUI);
-
-window.__nsnlIsAuthenticated = () =>
-  !!(auth.currentUser && !auth.currentUser.isAnonymous);
+window.__nsnlIsAuthenticated = () => !!(auth.currentUser && !auth.currentUser.isAnonymous);
 
 window.__nsnlSaveMeasurementResult = async result => {
   const user = auth.currentUser;
-  if (!user || user.isAnonymous) {
-    throw new Error("Googleログインが確認できません。ページを再読み込みしてください。");
-  }
+  if (!user || user.isAnonymous) throw new Error("Googleログインが確認できません。ページを再読み込みしてください。");
   const payload = {
     ownerUid: user.uid,
     ownerEmail: user.email || null,
@@ -260,22 +245,19 @@ async function loadAdminRecords() {
     item.className = "notice";
     const date = record.endedAt?.toDate ? record.endedAt.toDate().toLocaleString("ja-JP") : "日時情報なし";
     const duration = Number(record.durationMs || 0);
-    const durationText = duration >= 3600000
-      ? `${(duration / 3600000).toFixed(1)}時間`
-      : `${Math.round(duration / 60000)}分`;
+    const durationText = duration >= 3600000 ? `${(duration / 3600000).toFixed(1)}時間` : `${Math.round(duration / 60000)}分`;
     const title = document.createElement("strong");
     title.textContent = `測定日時：${date}`;
     const details = document.createElement("div");
-    details.textContent = `利用者UID：${record.ownerUid || "不明"}\n測定時間：${durationText}／スコア：${record.score ?? "-"}／大きな動き：${record.largeSeconds ?? "-"}秒／小さな動き：${record.smallSeconds ?? "-"}秒／音イベント：${record.soundEvents ?? "-"}回\nぐっすり推定：${record.deepMinutes ?? "-"}分／すやすや推定：${record.midMinutes ?? "-"}分／うとうと推定：${record.lightMinutes ?? "-"}分`;
+    details.textContent = `利用者UID：${record.ownerUid || "不明"}\n測定時間：${durationText}／スコア：${record.score ?? "-"}／大きな動き：${record.largeSeconds ?? "-"}秒／小さな動き：${record.smallSeconds ?? "-"}秒／音イベント：${record.soundEvents ?? "-"}回\n深い睡眠：${record.deepMinutes ?? "-"}分／安定した睡眠：${record.midMinutes ?? "-"}分／浅い睡眠：${record.lightMinutes ?? "-"}分`;
     details.style.whiteSpace = "pre-wrap";
     item.append(title, details);
     adminRecordsList.append(item);
   }
 }
 document.getElementById("refreshAdminRecordsBtn").addEventListener("click", async () => {
-  try {
-    await loadAdminRecords();
-  } catch (error) {
+  try { await loadAdminRecords(); }
+  catch (error) {
     console.error("Admin records load failed:", error);
     adminRecordsStatus.textContent = `読み込みに失敗しました：${error.code || error.message}`;
   }
@@ -303,19 +285,47 @@ document.getElementById("exportAdminRecordsBtn").addEventListener("click", () =>
 
 <script>
 "use strict";
-let measuring=false,measurementStart=0,measurementTimer=null,motionHandler=null,audioContext=null,analyser=null,micStream=null,audioTimer=null,wakeLock=null,stillSeconds=0,smallSeconds=0,largeSeconds=0,soundEvents=0,soundAboveThreshold=false,soundAboveSamples=0,soundQuietSamples=0,soundCooldownUntil=0,soundNoiseFloor=0.003,graphData=[],sleepCurtainTicker=null,sleepLastBigMove=0,epochStart=0,epochMovement=0,epochSamples=0,epochSoundEvents=0,epochBins=[],lastMagnitude=null,sleepStages={deep:0,mid:0,light:0,awake:0};
+let measuring=false,measurementStart=0,measurementTimer=null,motionHandler=null,motionSamplingTimer=null;
+let audioContext=null,analyser=null,micStream=null,audioTimer=null,wakeLock=null;
+let stillSeconds=0,smallSeconds=0,largeSeconds=0,soundEvents=0,soundAboveThreshold=false;
+let soundAboveSamples=0,soundQuietSamples=0,soundCooldownUntil=0,soundNoiseFloor=0.003;
+let graphData=[],sleepCurtainTicker=null,sleepLastBigMove=0,epochStart=0,epochMovement=0,epochSamples=0,epochSoundEvents=0;
+let lastMagnitude=null,latestMotionIntensity=null,lastMotionAt=0;
+let sleepStages={deep:0,mid:0,light:0};
 
 const $=id=>document.getElementById(id);
-function resetMeasurementValues(){stillSeconds=0;smallSeconds=0;largeSeconds=0;soundEvents=0;soundAboveThreshold=false;soundAboveSamples=0;soundQuietSamples=0;soundCooldownUntil=0;soundNoiseFloor=0.003;graphData=[];epochStart=Date.now();epochMovement=0;epochSamples=0;epochSoundEvents=0;epochBins=[];lastMagnitude=null;sleepStages={deep:0,mid:0,light:0,awake:0};$("liveSoundEvents").textContent="0";$("realtimeMovement").textContent="0";$("realtimeSmall").textContent="0";$("realtimeLarge").textContent="0";$("realtimeDuration").textContent="0分";drawGraph();}
-function showSleepCurtain(){sleepLastBigMove=Date.now();const c=$("sleepCurtain");c.classList.remove("blackout");c.classList.add("active");if(sleepCurtainTicker)clearInterval(sleepCurtainTicker);sleepCurtainTicker=setInterval(()=>{if(!measuring)return;c.classList.toggle("blackout",Date.now()-sleepLastBigMove>=60000);},1000);}
-function hideSleepCurtain(){if(sleepCurtainTicker){clearInterval(sleepCurtainTicker);sleepCurtainTicker=null;}$("sleepCurtain").classList.remove("active","blackout");}
-async function requestWakeLock(){try{if("wakeLock" in navigator){wakeLock=await navigator.wakeLock.request("screen");$("wakeStatus").textContent="画面保持：ON";}}catch(e){console.info("Wake Lock unavailable",e);}}
-async function releaseWakeLock(){try{if(wakeLock){await wakeLock.release();wakeLock=null;}}catch(e){}$("wakeStatus").textContent="画面保持：待機中";}
+
+function resetMeasurementValues(){
+ stillSeconds=0;smallSeconds=0;largeSeconds=0;soundEvents=0;soundAboveThreshold=false;
+ soundAboveSamples=0;soundQuietSamples=0;soundCooldownUntil=0;soundNoiseFloor=0.003;
+ graphData=[];epochStart=Date.now();epochMovement=0;epochSamples=0;epochSoundEvents=0;
+ lastMagnitude=null;latestMotionIntensity=null;lastMotionAt=0;
+ sleepStages={deep:0,mid:0,light:0};
+ $("liveSoundEvents").textContent="0";$("realtimeMovement").textContent="0";
+ $("realtimeSmall").textContent="0";$("realtimeLarge").textContent="0";
+ $("realtimeDuration").textContent="0分";drawGraph();
+}
+function showSleepCurtain(){
+ sleepLastBigMove=Date.now();const c=$("sleepCurtain");c.classList.remove("blackout");c.classList.add("active");
+ if(sleepCurtainTicker)clearInterval(sleepCurtainTicker);
+ sleepCurtainTicker=setInterval(()=>{if(!measuring)return;c.classList.toggle("blackout",Date.now()-sleepLastBigMove>=60000);},1000);
+}
+function hideSleepCurtain(){
+ if(sleepCurtainTicker){clearInterval(sleepCurtainTicker);sleepCurtainTicker=null;}
+ $("sleepCurtain").classList.remove("active","blackout");
+}
+async function requestWakeLock(){
+ try{if("wakeLock" in navigator){wakeLock=await navigator.wakeLock.request("screen");$("wakeStatus").textContent="画面保持：ON";}}
+ catch(e){console.info("Wake Lock unavailable",e);}
+}
+async function releaseWakeLock(){
+ try{if(wakeLock){await wakeLock.release();wakeLock=null;}}catch(e){}
+ $("wakeStatus").textContent="画面保持：待機中";
+}
 async function startMicrophone(){
  const micEl=$("micStatus");
  try{
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error("マイク入力が利用できません。HTTPSで開いているか確認してください。");
-  // この関数は測定開始ボタンのクリック直後に呼び、権限要求をユーザー操作の流れで開始する。
   micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw new Error("このブラウザは音声解析に対応していません。");
   audioContext=new AC();
@@ -329,18 +339,15 @@ async function startMicrophone(){
    analyser.getFloatTimeDomainData(buffer);let sum=0,peak=0;
    for(let i=0;i<buffer.length;i++){const v=Number.isFinite(buffer[i])?buffer[i]:0;sum+=v*v;peak=Math.max(peak,Math.abs(v));}
    const rms=Math.sqrt(sum/buffer.length),level=Math.min(100,Math.round(rms*1000));
-   // 周囲の音量をゆっくり学習し、一定の環境音だけでイベントが連続判定されないようにする。
    const eventThreshold=Math.max(0.012,soundNoiseFloor*2.8);
    const releaseThreshold=Math.max(0.006,soundNoiseFloor*1.6);
    const detected=(rms>=eventThreshold)||(peak>=Math.max(0.065,soundNoiseFloor*5));
    if(!soundAboveThreshold){
     micEl.textContent=`マイク：入力中（音量レベル ${level}）`;
-    // イベント候補ではない時だけ環境音レベルを更新する。
     if(!detected)soundNoiseFloor=soundNoiseFloor*0.94+rms*0.06;
    }
    if(detected){
     soundAboveSamples++;soundQuietSamples=0;
-    // 100ms以上の音を確認し、イベント間には最低600msの間隔を設ける。
     if(!soundAboveThreshold&&soundAboveSamples>=2&&Date.now()>=soundCooldownUntil){
      soundEvents++;epochSoundEvents++;soundAboveThreshold=true;soundCooldownUntil=Date.now()+600;
      $("liveSoundEvents").textContent=String(soundEvents);
@@ -349,14 +356,18 @@ async function startMicrophone(){
    }else{
     soundAboveSamples=0;
     if(rms<releaseThreshold)soundQuietSamples++;else soundQuietSamples=0;
-    // 300msほど静かになったら次の音イベントを検出できる状態へ戻す。
     if(soundQuietSamples>=6){soundAboveThreshold=false;micEl.textContent=`マイク：入力中（音量レベル ${level}）`;}
    }
   },50);
   micEl.textContent="マイク：入力中（音待ち）";
  }catch(e){console.warn("Microphone unavailable:",e);micEl.textContent="マイク：利用不可（権限・HTTPS・ブラウザ設定を確認）";}
 }
-function stopMicrophone(){if(audioTimer){clearInterval(audioTimer);audioTimer=null;}if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;}if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}analyser=null;$("micStatus").textContent="マイク：待機中";}
+function stopMicrophone(){
+ if(audioTimer){clearInterval(audioTimer);audioTimer=null;}
+ if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;}
+ if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}
+ analyser=null;$("micStatus").textContent="マイク：待機中";
+}
 async function startMotion(){
  if(typeof DeviceMotionEvent!=="undefined"&&typeof DeviceMotionEvent.requestPermission==="function"){
   try{const permission=await DeviceMotionEvent.requestPermission();if(permission!=="granted")throw new Error("加速度センサーの許可がありません");}
@@ -364,90 +375,139 @@ async function startMotion(){
  }
  motionHandler=e=>{
   if(!measuring)return;
-  const a=e.acceleration;
-  const ag=e.accelerationIncludingGravity;
-  let intensity=0;
-  if(a && [a.x,a.y,a.z].some(v=>v!==null&&v!==undefined)){
+  const a=e.acceleration,ag=e.accelerationIncludingGravity;let intensity=0;
+  if(a&&[a.x,a.y,a.z].some(v=>v!==null&&v!==undefined)){
    intensity=Math.sqrt((a.x||0)**2+(a.y||0)**2+(a.z||0)**2);
   }else if(ag){
    const mag=Math.sqrt((ag.x||0)**2+(ag.y||0)**2+(ag.z||0)**2);
-   intensity=lastMagnitude===null?0:Math.abs(mag-lastMagnitude);
-   lastMagnitude=mag;
+   intensity=lastMagnitude===null?0:Math.abs(mag-lastMagnitude);lastMagnitude=mag;
   }else return;
-  epochMovement+=intensity;epochSamples++;
-  if(intensity<0.18)stillSeconds+=0.05;
-  else if(intensity<0.75)smallSeconds+=0.05;
-  else{sleepLastBigMove=Date.now();$("sleepCurtain").classList.remove("blackout");largeSeconds+=0.05;}
+  latestMotionIntensity=intensity;lastMotionAt=Date.now();
   graphData.push({time:Date.now(),value:intensity});if(graphData.length>300)graphData.shift();
-  $("realtimeMovement").textContent=intensity.toFixed(2);
-  $("realtimeSmall").textContent=String(Math.round(smallSeconds));
-  $("realtimeLarge").textContent=String(Math.round(largeSeconds));
-  drawGraph();
-  if(Date.now()-epochStart>=60000)finalizeEpoch();
+  $("realtimeMovement").textContent=intensity.toFixed(2);drawGraph();
  };
  window.addEventListener("devicemotion",motionHandler);
  $("motionStatus").textContent="加速度：測定中";
 }
-function finalizeEpoch(){
- const avg=epochSamples?epochMovement/epochSamples:0;
- // NSNL独自の暫定ルール。体動が少なく音イベントも少ない区間ほど「ぐっすり寄り」と推定する。
- let stage;
- if(avg<0.12 && epochSoundEvents===0)stage="deep";
- else if(avg<0.55 && epochSoundEvents<=1)stage="mid";
- else stage="light";
- epochBins.push({start:epochStart,end:Date.now(),avg,sounds:epochSoundEvents,stage,samples:epochSamples});
- sleepStages[stage]++;
- epochStart=Date.now();epochMovement=0;epochSamples=0;epochSoundEvents=0;
+function sampleMotionAndFinalize(){
+ const now=Date.now();
+ // センサーイベントの発生頻度に左右されないよう、約1秒ごとに最新値を採取する。
+ if(latestMotionIntensity!==null&&now-lastMotionAt<=2500){
+  const intensity=latestMotionIntensity;
+  epochMovement+=intensity;epochSamples++;
+  if(intensity<0.18)stillSeconds++;
+  else if(intensity<0.75)smallSeconds++;
+  else{sleepLastBigMove=now;$("sleepCurtain").classList.remove("blackout");largeSeconds++;}
+  $("realtimeSmall").textContent=String(smallSeconds);
+  $("realtimeLarge").textContent=String(largeSeconds);
+ }
+ if(now-epochStart>=60000)finalizeEpoch(now);
 }
-function stopMotion(){if(motionHandler){window.removeEventListener("devicemotion",motionHandler);motionHandler=null;}$("motionStatus").textContent="加速度：待機中";}
-function drawGraph(){const canvas=$("sleepGraph"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);ctx.strokeStyle="#333";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();if(graphData.length<2)return;ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.beginPath();graphData.forEach((p,i)=>{const x=i/(graphData.length-1)*w,y=h-Math.min(1,p.value/5)*h;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});ctx.stroke();}
-async function startMeasurement(){if(measuring)return;if(!window.__nsnlIsAuthenticated?.()){alert("Googleログインが完了していません。ログインしてから測定を開始してください。");return;}resetMeasurementValues();$("resultCard").style.display="none";$("analysisCard").style.display="none";measuring=true;window.__nsnlMeasuring=true;measurementStart=Date.now();$("startBtn").disabled=true;$("stopBtn").disabled=false;$("measurementStatus").textContent="睡眠測定中...";const microphoneStart=startMicrophone();showSleepCurtain();await requestWakeLock();await startMotion();await microphoneStart;measurementTimer=setInterval(()=>{const elapsed=Date.now()-measurementStart,sec=Math.floor(elapsed/1000),min=Math.floor(sec/60),h=Math.floor(sec/3600),m=Math.floor(sec/60)%60;$("realtimeDuration").textContent=h>0?`${h}時間${m}分`:`${min}分`;},1000);}
-function stopMeasurement(){if(!measuring)return;measuring=false;window.__nsnlMeasuring=false;hideSleepCurtain();if(measurementTimer){clearInterval(measurementTimer);measurementTimer=null;}stopMotion();stopMicrophone();releaseWakeLock();$("startBtn").disabled=false;$("stopBtn").disabled=true;const elapsedMs=Math.max(0,Date.now()-measurementStart);if(elapsedMs<=15*60*1000){$("measurementStatus").textContent="15分以下の測定は結果を表示しません。15分を超えてから終了してください。";$("resultCard").style.display="none";$("analysisCard").style.display="none";return;}$("measurementStatus").textContent="測定終了。結果を分析しました。";calculateResult(elapsedMs);}
-function calculateResult(durationMs){
- if(epochSamples>0 || epochSoundEvents>0)finalizeEpoch();
+function finalizeEpoch(endTime=Date.now()){
+ const elapsedMs=Math.max(0,endTime-epochStart);
+ if(elapsedMs<1000)return;
+ const durationSeconds=elapsedMs/1000;
+ const avg=epochSamples?epochMovement/epochSamples:0;
+ const coverage=epochSamples/durationSeconds;
+ let stage;
+ // センサー値が区間の半分以上で取れなかった場合は、深い睡眠と誤判定せず浅い睡眠側に分類する。
+ if(coverage<0.5)stage="light";
+ else if(avg<0.12&&epochSoundEvents===0)stage="deep";
+ else if(avg<0.55&&epochSoundEvents<=1)stage="mid";
+ else stage="light";
+ sleepStages[stage]+=durationSeconds;
+ epochStart=endTime;epochMovement=0;epochSamples=0;epochSoundEvents=0;
+}
+function stopMotion(){
+ if(motionHandler){window.removeEventListener("devicemotion",motionHandler);motionHandler=null;}
+ if(motionSamplingTimer){clearInterval(motionSamplingTimer);motionSamplingTimer=null;}
+ $("motionStatus").textContent="加速度：待機中";
+}
+function drawGraph(){
+ const canvas=$("sleepGraph"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;
+ ctx.clearRect(0,0,w,h);ctx.strokeStyle="#333";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();
+ if(graphData.length<2)return;
+ ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.beginPath();
+ graphData.forEach((p,i)=>{const x=i/(graphData.length-1)*w,y=h-Math.min(1,p.value/5)*h;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+ ctx.stroke();
+}
+async function startMeasurement(){
+ if(measuring)return;
+ if(!window.__nsnlIsAuthenticated?.()){alert("Googleログインが完了していません。ログインしてから測定を開始してください。");return;}
+ resetMeasurementValues();$("resultCard").style.display="none";$("analysisCard").style.display="none";
+ measuring=true;window.__nsnlMeasuring=true;measurementStart=Date.now();
+ $("startBtn").disabled=true;$("stopBtn").disabled=false;$("measurementStatus").textContent="睡眠測定中...";
+ const microphoneStart=startMicrophone();showSleepCurtain();await requestWakeLock();await startMotion();await microphoneStart;
+ motionSamplingTimer=setInterval(sampleMotionAndFinalize,1000);
+ measurementTimer=setInterval(()=>{
+  const elapsed=Date.now()-measurementStart,sec=Math.floor(elapsed/1000),min=Math.floor(sec/60),h=Math.floor(sec/3600),m=Math.floor(sec/60)%60;
+  $("realtimeDuration").textContent=h>0?`${h}時間${m}分`:`${min}分`;
+ },1000);
+}
+function stopMeasurement(){
+ if(!measuring)return;
+ measuring=false;window.__nsnlMeasuring=false;hideSleepCurtain();
+ if(measurementTimer){clearInterval(measurementTimer);measurementTimer=null;}
+ stopMotion();stopMicrophone();releaseWakeLock();
+ $("startBtn").disabled=false;$("stopBtn").disabled=true;
+ const endedAt=Date.now();const elapsedMs=Math.max(0,endedAt-measurementStart);
+ if(elapsedMs<=15*60*1000){
+  $("measurementStatus").textContent="15分以下の測定は結果を表示しません。15分を超えてから終了してください。";
+  $("resultCard").style.display="none";$("analysisCard").style.display="none";return;
+ }
+ $("measurementStatus").textContent="測定終了。結果を分析しました。";calculateResult(elapsedMs,endedAt);
+}
+function calculateResult(durationMs,endedAt=Date.now()){
+ // 最後の1分未満の区間も実際の経過秒数で分類に加える。
+ finalizeEpoch(endedAt);
  const durationHours=durationMs/3600000;
  const durationScore=Math.max(0,Math.min(100,Math.round(100-Math.abs(durationHours-8.5)*12)));
  const score=durationScore;
- const deepMinutes=sleepStages.deep,midMinutes=sleepStages.mid,lightMinutes=sleepStages.light;
+ const deepSeconds=sleepStages.deep,midSeconds=sleepStages.mid,lightSeconds=sleepStages.light;
+ const deepMinutes=Math.round(deepSeconds/60),midMinutes=Math.round(midSeconds/60),lightMinutes=Math.round(lightSeconds/60);
  let evaluation=score>=90?"測定時間は目安の範囲に近いです。":score>=70?"測定時間を記録しました。普段の睡眠リズムも振り返りましょう。":"測定時間が短いか長めです。今回の結果だけで睡眠の質を判断しないでください。";
  $("resultScore").textContent=String(score);$("resultEvaluation").textContent=evaluation;
  $("resultDuration").textContent=durationHours>=1?`${durationHours.toFixed(1)}時間`:`${Math.round(durationMs/60000)}分`;
- $("resultLarge").textContent=`${Math.round(largeSeconds)}秒`;$("resultSmall").textContent=`${Math.round(smallSeconds)}秒`;
+ $("resultLarge").textContent=`${largeSeconds}秒`;$("resultSmall").textContent=`${smallSeconds}秒`;
  $("resultSound").textContent=String(soundEvents);
  $("resultDeep").textContent=`${deepMinutes}分`;$("resultMid").textContent=`${midMinutes}分`;$("resultLight").textContent=`${lightMinutes}分`;
  $("resultCard").style.display="block";
+ const classifiedSeconds=deepSeconds+midSeconds+lightSeconds;
+ const unclassifiedSeconds=Math.max(0,durationMs/1000-classifiedSeconds);
  const issues=[];
  issues.push(["測定時間",`計測時間は約${Math.round(durationMs/60000)}分です。計測時間と実際の睡眠時間は一致しない場合があります。`]);
- issues.push(["体動・音からの推定",`ぐっすり ${deepMinutes}分、すやすや ${midMinutes}分、うとうと ${lightMinutes}分と推定しました。これはNSNL独自の暫定分類で、公式アルゴリズムや医学的な睡眠段階判定ではありません。`]);
+ issues.push(["体動・音からの推定",`深い睡眠 ${deepMinutes}分、安定した睡眠 ${midMinutes}分、浅い睡眠 ${lightMinutes}分と推定しました。3区分は測定した時間区間を基にしたNSNL独自の参考分類です。`]);
+ issues.push(["集計について",`分類した区間の合計は約${Math.round(classifiedSeconds/60)}分です。センサー値が十分に取れなかった区間は、深い睡眠と誤判定しないよう浅い睡眠側に分類しています。`]);
  issues.push(["音イベント",`音イベントは${soundEvents}回検出されました。音の数だけで睡眠の質を決めず、体動と合わせて区間ごとの推定に利用しています。`]);
- issues.push(["スコアについて","この版のスコアは測定時間を基にした参考値です。複数日の睡眠リズムや公式の睡眠スコア計算式は再現していません。"]);
+ issues.push(["スコアについて","この版のスコアは測定時間を基にした参考値です。睡眠段階の割合を使った医学的評価ではありません。"]);
  $("analysisDetails").replaceChildren(...issues.map(([title,text])=>{const d=document.createElement("div");d.className="notice";const b=document.createElement("strong");b.textContent=title+"：";d.append(b,document.createTextNode(text));return d;}));
  $("analysisCard").style.display="block";
  const saveStatus=$("measurementStatus");
  saveStatus.textContent="測定結果をFirebaseに保存しています…";
  if(typeof window.__nsnlSaveMeasurementResult==="function"){
   window.__nsnlSaveMeasurementResult({
-   startedAt:measurementStart,
-   durationMs,
-   score,
-   largeSeconds:Math.round(largeSeconds),
-   smallSeconds:Math.round(smallSeconds),
-   soundEvents,
-   deepMinutes,
-   midMinutes,
-   lightMinutes
+   startedAt:measurementStart,durationMs,score,
+   largeSeconds,smallSeconds,soundEvents,deepMinutes,midMinutes,lightMinutes
   }).then(recordId=>{
    saveStatus.textContent=`測定終了。結果をFirebaseに保存しました（記録ID：${recordId}）。`;
   }).catch(error=>{
    console.error("Sleep record save failed:",error);
-   saveStatus.textContent=`測定結果は表示されていますが、Firebaseへの保存に失敗しました：${error.code || error.message}`;
+   saveStatus.textContent=`測定結果は表示されていますが、Firebaseへの保存に失敗しました：${error.code||error.message}`;
   });
  }else{
   saveStatus.textContent="測定結果は表示されていますが、Firebase保存機能を読み込めませんでした。";
  }
 }
-$("startBtn").addEventListener("click",startMeasurement);$("stopBtn").addEventListener("click",stopMeasurement);$("sleepCurtainStop").addEventListener("click",stopMeasurement);
-window.addEventListener("pagehide",()=>{if(measuring){measuring=false;if(measurementTimer)clearInterval(measurementTimer);stopMotion();stopMicrophone();releaseWakeLock();hideSleepCurtain();}});
+$("startBtn").addEventListener("click",startMeasurement);
+$("stopBtn").addEventListener("click",stopMeasurement);
+$("sleepCurtainStop").addEventListener("click",stopMeasurement);
+window.addEventListener("pagehide",()=>{
+ if(measuring){
+  measuring=false;window.__nsnlMeasuring=false;
+  if(measurementTimer)clearInterval(measurementTimer);
+  stopMotion();stopMicrophone();releaseWakeLock();hideSleepCurtain();
+ }
+});
 </script>
 </body>
 </html>
